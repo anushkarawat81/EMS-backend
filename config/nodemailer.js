@@ -15,13 +15,14 @@ const transporter = createTransport({
 //Create a function that will send the email
 
 const sendEmail = async ({ to, subject, body }) => {
-    const response = await transporter.sendMail({
-        from: process.env.SENDER_EMAIL,
-        to,
-        subject,
-        html:body
-    })
-    return response;
+  console.log("hello", to, subject, body)
+  const response = await transporter.sendMail({
+    from: process.env.SENDER_EMAIL,
+    to,
+    subject,
+    html: body
+  })
+  return response;
 }
 
 export default sendEmail

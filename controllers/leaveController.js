@@ -1,4 +1,4 @@
-import { inngest } from "../inngest/index.js";
+import sendEmail from "../config/nodemailer.js";
 import Employee from "../models/Employee.js";
 import LeaveApplication from "../models/LeaveApplication.js";
 
@@ -59,17 +59,6 @@ export const createLeave = async (req, res) => {
           reason,
           status: "PENDING",
       })
-
-
-
-      await inngest.send({
-          name: "leave/pending",
-          data: {leaveApplicationId: leave._id,}
-      })
-
-
-
-
 
 
 
@@ -146,19 +135,76 @@ export const updateLeaveStatus = async (req, res) => {
         if (!["APPROVED", "REJECTED", "PENDING"].includes(status)) {
             return res.status(400).json({
                 error: "Invalid status"
-            })
+            });
         }
 
-        const leave = await LeaveApplication.findByIdAndUpdate(req.params.id, { status }, { returnDocument: "after" })
-        return res.json({
-            success: true, 
-            data: leave
-        })
+        const leave = await LeaveApplication.findByIdAndUpdate(
+            req.params.id,
+            { status },
+            { returnDocument: "after" }
+        );
 
+        if (!leave) {
+            return res.status(404).json({ error: "Leave application not found" });
+        }
+
+        // Fetch the employee to get email & name
+        const employee = await Employee.findById(leave.employeeId);
+
+        if (employee && (status === "APPROVED" || status === "REJECTED")) {
+            const isApproved = status === "APPROVED";
+
+            await sendEmail({
+                to: employee.email,
+                subject: isApproved
+                    ? "Leave Application Approved ✅"
+                    : "Leave Application Rejected ❌",
+                body: `<div style="max-width: 600px; font-family: Arial, sans-serif;">
+                    <h2>Hi ${employee.firstName}, 👋</h2>
+                    <p style="font-size: 16px;">
+                        Your leave application has been 
+                        <strong style="color: ${isApproved ? "#28a745" : "#dc3545"}">
+                            ${isApproved ? "APPROVED" : "REJECTED"}
+                        </strong>.
+                    </p>
+                    <table style="font-size: 15px; border-collapse: collapse; width: 100%; margin: 12px 0;">
+                        <tr>
+                            <td style="padding: 6px 12px; font-weight: bold;">Leave Type</td>
+                            <td style="padding: 6px 12px;">${leave.type}</td>
+                        </tr>
+                        <tr style="background: #f8f9fa;">
+                            <td style="padding: 6px 12px; font-weight: bold;">From</td>
+                            <td style="padding: 6px 12px;">${new Date(leave.startDate).toLocaleDateString()}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 6px 12px; font-weight: bold;">To</td>
+                            <td style="padding: 6px 12px;">${new Date(leave.endDate).toLocaleDateString()}</td>
+                        </tr>
+                        <tr style="background: #f8f9fa;">
+                            <td style="padding: 6px 12px; font-weight: bold;">Reason</td>
+                            <td style="padding: 6px 12px;">${leave.reason}</td>
+                        </tr>
+                    </table>
+                    ${isApproved
+                        ? `<p style="font-size: 16px;">Enjoy your time off! 🎉</p>`
+                        : `<p style="font-size: 16px;">If you have questions, please contact your admin.</p>`
+                    }
+                    <br />
+                    <p style="font-size: 16px;">Best Regards,</p>
+                    <p style="font-size: 16px;"><strong>QuickEMS</strong></p>
+                </div>`
+            });
+        }
+
+        return res.json({
+            success: true,
+            data: leave
+        });
 
     } catch (error) {
+        console.error("Leave status update error:", error);
         return res.status(500).json({
-          error: "Failed",
+            error: "Failed",
         });
     }
 };

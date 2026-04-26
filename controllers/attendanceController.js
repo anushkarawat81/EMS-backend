@@ -1,6 +1,6 @@
-import { inngest } from "../inngest/index.js";
 import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
+import sendEmail from "../config/nodemailer.js";
 
 // clock in/out for employee
 // POST /api/attendance
@@ -10,8 +10,8 @@ export const clockInOut = async (req, res) => {
     try {
         const session = req.session;
         const employee = await Employee.findOne({
-            userId : session.userId
-        })
+            userId: session.userId
+        });
 
         if (!employee) {
             return res.status(404).json({
@@ -43,35 +43,41 @@ export const clockInOut = async (req, res) => {
                 date: today,
                 checkIn: now,
                 status: isLate ? "LATE" : "PRESENT"
-            })
+            });
 
-
-
-            await inngest.send({
-                name: "employee/check-out",
-                data: {
-                    employeeId: employee._id,
-                    attendanceId: attendance._id,
-                }
-            })
-
-
+            // Send check-in confirmation email instantly
+            await sendEmail({
+                to: employee.email,
+                subject: "Attendance Check-In Confirmed ✅",
+                body: `<div style="max-width: 600px; font-family: Arial, sans-serif;">
+                    <h2>Hi ${employee.firstName}, 👋</h2>
+                    <p style="font-size: 16px;">Your check-in has been recorded successfully.</p>
+                    <p style="font-size: 18px; font-weight: bold; color: #007bff; margin: 8px 0;">
+                        Check-In Time: ${now.toLocaleTimeString()}
+                    </p>
+                    <p style="font-size: 16px;">Status: <strong>${isLate ? "LATE" : "PRESENT"}</strong></p>
+                    <p style="font-size: 16px;">Please remember to check out before leaving.</p>
+                    <br />
+                    <p style="font-size: 16px;">Best Regards,</p>
+                    <p style="font-size: 16px;"><strong>QuickEMS</strong></p>
+                </div>`
+            });
 
             return res.json({
                 success: true,
                 type: "CHECK_IN",
                 data: attendance
             });
+
         } else if (!existing.checkOut) {
             const checkInTime = new Date(existing.checkIn).getTime();
             const diffMs = now.getTime() - checkInTime;
-            const diffHours = diffMs / (1000 * 60 * 60)
+            const diffHours = diffMs / (1000 * 60 * 60);
 
             existing.checkOut = now;
 
-
-            // compare working hours and day type
-            const workingHours = parseFloat(diffHours.toFixed(2))
+            // Calculate working hours and day type
+            const workingHours = parseFloat(diffHours.toFixed(2));
             let dayType = "Half Day";
 
             if (workingHours >= 8) {
@@ -82,14 +88,31 @@ export const clockInOut = async (req, res) => {
                 dayType = "Half Day";
             } else {
                 dayType = "Short Day";
-            } 
-
-           
+            }
 
             existing.workingHours = workingHours;
             existing.dayType = dayType;
 
             await existing.save();
+
+            // Send check-out confirmation email
+            sendEmail({
+                to: employee.email,
+                subject: "Attendance Check-Out Confirmed 🏁",
+                body: `<div style="max-width: 600px; font-family: Arial, sans-serif;">
+                    <h2>Hi ${employee.firstName}, 👋</h2>
+                    <p style="font-size: 16px;">Your check-out has been recorded successfully.</p>
+                    <p style="font-size: 18px; font-weight: bold; color: #28a745; margin: 8px 0;">
+                        Check-Out Time: ${now.toLocaleTimeString()}
+                    </p>
+                    <p style="font-size: 16px;">Working Hours: <strong>${workingHours} hrs</strong></p>
+                    <p style="font-size: 16px;">Day Type: <strong>${dayType}</strong></p>
+                    <br />
+                    <p style="font-size: 16px;">Best Regards,</p>
+                    <p style="font-size: 16px;"><strong>QuickEMS</strong></p>
+                </div>`
+            }).catch(err => console.error("Check-out email error:", err));
+
             return res.json({
                 success: true,
                 type: "CHECK_OUT",
@@ -97,21 +120,20 @@ export const clockInOut = async (req, res) => {
             });
 
         } else {
-             return res.json({
-               success: true,
-               type: "CHECK_OUT",
-               data: existing,
-             });
+            return res.json({
+                success: true,
+                type: "CHECK_OUT",
+                data: existing,
+            });
         }
 
-
     } catch (error) {
-        console.error("Attendance Error", error)
+        console.error("Attendance Error", error);
         return res.status(500).json({
-            error : "Operation failed"
-        })
+            error: "Operation failed"
+        });
     }
- };
+};
 
 
 
