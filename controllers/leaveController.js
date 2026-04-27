@@ -2,77 +2,127 @@ import sendEmail from "../config/nodemailer.js";
 import Employee from "../models/Employee.js";
 import LeaveApplication from "../models/LeaveApplication.js";
 
+
 // Create leaves
 // POST /api/leaves
 
 export const createLeave = async (req, res) => {
   try {
-      const session = req.session;
-      
-      const employee = await Employee.findOne({
-        userId: session.userId
-      })
-      
-      if (!employee) {
-          return res.status(404).json({
-              error: "Employee not found"
-          });
-      }
+    const session = req.session;
 
-      if (employee.isDeleted) {
-          return res.status(403).json({
-              error: "Your account is deactivated. You cannot apply for leave"
-          });
-      }
+    // Get employee
+    const employee = await Employee.findOne({
+      userId: session.userId,
+    });
 
-      const { type, startDate, endDate, reason } = req.body;
+    if (!employee) {
+      return res.status(404).json({
+        error: "Employee not found",
+      });
+    }
 
-      if (!type || !startDate || !endDate || !reason) {
-          return res.status(400).json({
-              error: "Missing fields"
-          });
-      }
+    if (employee.isDeleted) {
+      return res.status(403).json({
+        error: "Your account is deactivated. You cannot apply for leave",
+      });
+    }
 
-     
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+    const { type, startDate, endDate, reason } = req.body;
 
-      if (new Date(startDate) <= today || new Date(endDate) <= today) {
-          return res.status(400).json({
-               error : "Leave dates must be in the future"
-           })
-       }
+    if (!type || !startDate || !endDate || !reason) {
+      return res.status(400).json({
+        error: "Missing fields",
+      });
+    }
 
+    // Date validation
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
-      if (new Date(endDate) < new Date(startDate)) {
-          return res.status(400).json({
-              error: "End date cannot be before start date"
-          });
-      }
+    if (new Date(startDate) <= today || new Date(endDate) <= today) {
+      return res.status(400).json({
+        error: "Leave dates must be in the future",
+      });
+    }
 
-      
-      const leave = await LeaveApplication.create({
-          employeeId: employee._id,
-          type,
-          startDate: new Date(startDate),
-          endDate: new Date(endDate),
-          reason,
-          status: "PENDING",
-      })
+    if (new Date(endDate) < new Date(startDate)) {
+      return res.status(400).json({
+        error: "End date cannot be before start date",
+      });
+    }
 
+    // Create leave
+    const leave = await LeaveApplication.create({
+      employeeId: employee._id,
+      type,
+      startDate: new Date(startDate),
+      endDate: new Date(endDate),
+      reason,
+      status: "PENDING",
+    });
 
+    //  Get Admin
+    const admin = await Employee.findOne({ role: "ADMIN" });
 
-      return res.json({
-          success: true, 
-          data : leave
-      })
+    //  Send Email to Admin
+    if (admin) {
+      await sendEmail({
+        to: admin.email,
+        subject: "New Leave Application 📩",
+        body: `
+          <div style="max-width:600px;font-family:Arial,sans-serif;">
+            <h2>New Leave Request</h2>
+            <p>
+              <strong>${employee.firstName} ${employee.lastName}</strong> 
+              has applied for leave.
+            </p>
 
+            <table style="width:100%;border-collapse:collapse;margin-top:10px;">
+              <tr>
+                <td><strong>Leave Type</strong></td>
+                <td>${type}</td>
+              </tr>
+              <tr>
+                <td><strong>From</strong></td>
+                <td>${new Date(startDate).toLocaleDateString()}</td>
+              </tr>
+              <tr>
+                <td><strong>To</strong></td>
+                <td>${new Date(endDate).toLocaleDateString()}</td>
+              </tr>
+              <tr>
+                <td><strong>Reason</strong></td>
+                <td>${reason}</td>
+              </tr>
+            </table>
+
+            <p style="margin-top:15px;">
+              Please review this request in the admin panel.
+            </p>
+
+            <br/>
+            <p>Regards,</p>
+            <strong>QuickEMS</strong>
+          </div>
+        `,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: leave,
+    });
   } catch (error) {
-      return res.status(500).json({
-          error: "Failed"
-      })
+    console.error("Create Leave Error:", error);
+    return res.status(500).json({
+      error: "Failed",
+    });
   }
 };
+
+
+
+
 
 // Get leaves
 // GET /api/leaves
@@ -123,6 +173,9 @@ export const getLeaves = async (req, res) => {
        }); 
     }
 };
+
+
+
 
 // Update leave status
 // PATCH /api/leaves/:id
